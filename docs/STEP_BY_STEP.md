@@ -1,90 +1,90 @@
-# Step-by-Step Guide & Jobdesc Review
+# Panduan Langkah demi Langkah & Evaluasi Pembagian Kerja (`jobdesc.jpg`)
 
-This guide maps out the end-to-end workflow for **Kasus 04 (Terumbu Karang Bawah Laut)** based on [`jobdesc.jpg`](../jobdesc.jpg), [`tugas_akhir.docx`](../tugas_akhir.docx), and the existing [`Bagian1.ipynb`](../Bagian1.ipynb), along with a **best-practice review** of what works well and what should be adjusted.
+Dokumen ini menjelaskan alur pengerjaan **Kasus 04 (Terumbu Karang Bawah Laut)** secara runtut berdasarkan pembagian tugas di [`jobdesc.jpg`](../jobdesc.jpg), aturan di [`tugas_akhir.docx`](../tugas_akhir.docx), dan kode yang sudah dikerjakan di [`Bagian1.ipynb`](../Bagian1.ipynb), disertai pengecekan **apakah alurnya sudah *best practice* atau ada yang perlu diperbaiki**.
 
 ---
 
-## 1. End-to-End Pipeline Architecture
+## 1. Gambaran Besar Arsitektur Pipeline
 
-The recommended 4-stage pipeline flows sequentially using `RGB float64 [0, 1]` images:
+Seluruh pemrosesan memakai format citra `RGB float64 [0, 1]` dengan urutan 4 tahap:
 
-1. **Stage 1 — Red-Channel Compensation (Ancuti et al.):**
-   Recover attenuated red values using local green-channel information:
+1. **Tahap 1 — Red-Channel Compensation (Ancuti et al.):**
+   Mengembalikan nilai kanal merah yang hilang menggunakan informasi lokal dari kanal hijau:
    $$I_r'(x) = I_r(x) + \alpha (\bar{I}_g - \bar{I}_r)(1 - I_r(x)) I_g(x)$$
-2. **Stage 2 — White Balance (Shades of Gray vs. Gray World):**
-   Neutralize the remaining teal/green color cast using Minkowski-$p$ norm ($p = 6$ recommended over $p = 1$ Gray World).
-   - *Status:* Stages 1–2 + Diagnosis + Exp 1 are **already completed** in [`Bagian1.ipynb`](../Bagian1.ipynb) (output saved as `hasil/tahap2b_shades_of_gray.png`).
-3. **Stage 3 — Denoising + Dehazing (UDCP vs. CLAHE-L):**
-   - Apply edge-preserving denoising (Bilateral Filter or Non-Local Means) to the color-corrected image (`wb`).
-   - Estimate background light $A$ and transmission $t(x)$ from the G–B underwater dark channel, refine $t(x)$ with a **Guided Filter**, and invert the scattering model $I(x) = J(x)t(x) + A(1 - t(x))$ with a lower bound $t_0$ (e.g., `0.1`).
-   - Compare against `clahe_L` (CLAHE on the `L` channel in CIELAB).
-4. **Stage 4 — Multiscale Fusion & Integration:**
-   - Generate complementary inputs (e.g., dehazed image + sharpened/contrast-enhanced version via `unsharp_norm`).
-   - Compute fusion weight maps (`weights`), build Gaussian/Laplacian pyramids (`gauss_pyr`, `lap_pyr`), and blend them (`fusion`).
-   - Optionally apply mild `chroma_gain` (avoiding over-saturation).
+2. **Tahap 2 — White Balance (Shades of Gray vs. Gray World):**
+   Menetralkan sisa dominasi warna biru-hijau dengan norm Minkowski-$p$ ($p = 6$ dipilih karena lebih natural dibanding Gray World $p = 1$).
+   - *Status:* Tahap 1–2, Diagnosis, dan Eksperimen 1 **sudah selesai** di [`Bagian1.ipynb`](../Bagian1.ipynb) (hasilnya disimpan sebagai `hasil/tahap2b_shades_of_gray.png`).
+3. **Tahap 3 — Denoising + Dehazing (UDCP vs. CLAHE-L):**
+   - Lakukan *denoising* (Bilateral Filter atau Non-Local Means) pada hasil Tahap 2 (`wb`) agar *noise* di air jauh tidak ikut membesar saat *dehazing*.
+   - Hitung *dark channel* khusus kanal G–B, estimasi cahaya latar $A$, dan peta transmisi $t(x)$, haluskan $t(x)$ dengan **Guided Filter**, lalu pulihkan citra dengan model $I(x) = J(x)t(x) + A(1 - t(x))$ dan batas bawah $t_0$ (misal `0.1`).
+   - Bandingkan hasilnya dengan `clahe_L` (CLAHE pada kanal `L` di ruang warna CIELAB).
+4. **Tahap 4 — Multiscale Fusion & Integrasi:**
+   - Siapkan dua citra masukan yang saling melengkapi (misal hasil *dehazing* + versi yang dipertajam dengan `unsharp_norm`).
+   - Hitung peta bobot (`weights`), bangun piramida Gaussian/Laplacian (`gauss_pyr`, `lap_pyr`), lalu gabungkan (`fusion`).
+   - Tambahkan `chroma_gain` tipis-tipis bila perlu (jangan sampai *over-saturation*).
 
 ---
 
-## 2. Step-by-Step Execution Plan (Per Role in `jobdesc.jpg`)
+## 2. Langkah Pengerjaan per Orang (Sesuai `jobdesc.jpg`)
 
-### Orang 1 — Diagnosis & Koreksi Warna (Tahap 1–2) ✅ *Done in `Bagian1.ipynb`*
-- **Code:**
-  - Diagnosis figure: critical area crops (`CROPS`), RGB histograms, 2D log-FFT spectrum, G–B dark channel.
-  - `red_compensation`, `gray_world`, `shades_of_gray`, `naive_he` (baseline comparison).
-  - **Exp 1:** Sweep $\alpha \in \{0, 0.5, 1, 1.5\}$ (with $p=6$) and $p \in \{1, 2, 4, 6, 8\}$ (with $\alpha=1$).
-- **Metrics:** `R/G`, `B/G` (plus `UCIQE` and `Noise_BG` already included in `Bagian1.ipynb`).
-- **Report:** Introduction, Diagnosis, Stage 1–2 methods + formulas, Exp 1 results, and answer to the mandatory Case 04 question (*why naive RGB HE ruins underwater colors*).
+### Orang 1 — Diagnosis & Koreksi Warna (Tahap 1–2) ✅ *Sudah Selesai di `Bagian1.ipynb`*
+- **Kode:**
+  - Figure diagnosis: crop area kritis (`CROPS`), histogram RGB, spektrum log-FFT, dan dark channel G–B.
+  - Fungsi `red_compensation`, `gray_world`, `shades_of_gray`, serta `naive_he` sebagai pembanding wajib.
+  - **Exp 1:** Uji variasi $\alpha \in \{0, 0.5, 1, 1.5\}$ (dengan $p=6$) dan $p \in \{1, 2, 4, 6, 8\}$ (dengan $\alpha=1$).
+- **Metrik:** `R/G`, `B/G` (di `Bagian1.ipynb` sudah ditambah `UCIQE` dan `Noise_BG`).
+- **Laporan:** Bab Pendahuluan, Diagnosis, Metode Tahap 1–2 + rumus, hasil Exp 1, dan jawaban pertanyaan wajib Kasus 04 (*kenapa HE RGB merusak warna*).
 
 ### Orang 2 — Dehazing (Tahap 3)
-1. **Load Stage 2 Output:** Use `wb` (`hasil/tahap2b_shades_of_gray.png`) as input—never start from raw `rgb0`.
-2. **Pre-UDCP Denoising:** Implement Bilateral Filter or NLM before UDCP to suppress noise in distant water. Record `Noise σ` before and after denoising.
-3. **Implement UDCP + Guided Filter:**
-   - Compute G–B dark channel, estimate atmospheric/background light $A$, compute raw transmission $t(x) = 1 - \omega \cdot \text{dark}(I/A)$, refine with `guided_filter`, clamp with $\max(t(x), t_0)$, and recover $J(x) = (I(x) - A)/\max(t, t_0) + A$.
-4. **Implement `clahe_L` Baseline:** Convert to CIELAB, apply CLAHE to `L` channel only, convert back to RGB.
-5. **Run Exp 2:** Sweep $\omega \in \{0.75, 0.85, 0.95\}$ (UDCP) vs. `clip` $\in \{2, 4, 6\}$ (`clahe_L`). Save intermediate images + histograms.
-6. **Metrics & Report:** Interpret `CII` (Contrast Improvement Index) and `Noise σ`. Write Stage 3 method + model $I = Jt + A(1 - t)$, Exp 2 results, and Limitations & Trade-off section.
+1. **Ambil Input dari Tahap 2:** Gunakan hasil `wb` (`hasil/tahap2b_shades_of_gray.png`), **bukan** dari citra mentah `rgb0`.
+2. **Denoising Sebelum UDCP:** Pasang Bilateral Filter atau NLM sebelum UDCP untuk meredam *noise* di air jauh, lalu catat nilai `Noise σ` sebelum dan sesudah *denoising*.
+3. **Implementasi UDCP + Guided Filter:**
+   - Hitung dark channel G–B, estimasi *background light* $A$, hitung transmisi $t(x) = 1 - \omega \cdot \text{dark}(I/A)$, haluskan dengan `guided_filter`, batasi dengan $\max(t(x), t_0)$, lalu hitung $J(x) = (I(x) - A)/\max(t, t_0) + A$.
+4. **Implementasi Pembanding `clahe_L`:** Ubah RGB ke CIELAB, terapkan CLAHE hanya pada kanal `L`, lalu kembalikan ke RGB.
+5. **Jalankan Exp 2:** Bandingkan $\omega \in \{0.75, 0.85, 0.95\}$ (UDCP) vs. `clip` $\in \{2, 4, 6\}$ (`clahe_L`). Simpan semua citra antara dan histogramnya.
+6. **Metrik & Laporan:** Interpretasikan `CII` (*Contrast Improvement Index*) dan `Noise σ`. Tulis bagian Metode Tahap 3 + model $I = Jt + A(1 - t)$, hasil Exp 2, dan bab Keterbatasan & *Trade-off*.
 
 ### Orang 3 — Fusion & Integrasi (Tahap 4)
-1. **Implement Stage 4 Functions:** `unsharp_norm`, `weights`, `gauss_pyr`, `lap_pyr`, `fusion`, and conservative `chroma_gain`.
-2. **Run Exp 3:** Compare `unsharp` vs. `CLAHE` vs. `sequential (UDCP -> unsharp)` vs. `multiscale fusion`. Save outputs + histograms.
-3. **Build Main Integrated Notebook:**
-   - Combine Orang 1, 2, 3, and 4 modules into one clean, reproducible notebook.
-   - Add a **top Parameter Cell** (`ALPHA`, `P_SOG`, `OMEGA`, `T0`, `CLIP`, `CHROMA_GAIN`, etc.) so parameters can be tweaked live during the 10–15 minute demo.
-4. **Metrics & Report:** Interpret `EPI` (Edge Preservation Index) and `UCIQE`. Write Pipeline Architecture (diagram + why this exact stage order), Stage 4 math, and Exp 3 results.
+1. **Implementasi Fungsi Tahap 4:** Buat `unsharp_norm`, `weights`, `gauss_pyr`, `lap_pyr`, `fusion`, dan `chroma_gain` (dengan nilai konservatif).
+2. **Jalankan Exp 3:** Bandingkan `unsharp` vs. `CLAHE` vs. `sekuensial (UDCP -> unsharp)` vs. `multiscale fusion`. Simpan output beserta histogramnya.
+3. **Susun Notebook Utama:**
+   - Gabungkan modul dari Orang 1, 2, 3, dan 4 menjadi satu notebook utama yang bersih dan urut.
+   - Buat **sel Parameter di paling atas** (`ALPHA`, `P_SOG`, `OMEGA`, `T0`, `CLIP`, `CHROMA_GAIN`, dll.) supaya parameter bisa langsung diubah saat demo 10–15 menit.
+4. **Metrik & Laporan:** Interpretasikan `EPI` (*Edge Preservation Index*) dan `UCIQE`. Tulis bagian Arsitektur Pipeline (diagram + alasan urutan tahap), Metode Tahap 4 + rumus, dan hasil Exp 3.
 
 ### Orang 4 — Evaluasi & Laporan Akhir
-1. **Standardize Metric Functions:** Implement `entropy`, `local_contrast` (CII), `uciqe`, `epi`, `noise_sigma`, and a unified `metrics(img, ref)` wrapper.
-2. **Generate Evaluation Visuals:**
-   - `save_matrix`: comparison matrix table (`.csv` / formatted table).
-   - `save_sweep_curves`: parameter sweep plots for Exp 1, 2, 3.
-   - `save_grid`: before/after & method comparison figure grid.
-3. **Compile Final Mini-IEEE Report (4–6 pages PDF):**
-   - Write Abstract, Evaluation chapter (justify chosen metrics, explain why PSNR/SSIM/BRISQUE/NIQE are unsuitable, interpret *"high metric ≠ good visual"*), and Conclusion.
-   - Merge chapters from Orang 1–3 into the final IEEE PDF.
+1. **Standarkan Fungsi Metrik:** Buat fungsi `entropy`, `local_contrast` (`CII`), `uciqe`, `epi`, `noise_sigma`, dan pembungkus `metrics`.
+2. **Buat Visualisasi Evaluasi:**
+   - `save_matrix`: tabel perbandingan metrik semua tahap/metode.
+   - `save_sweep_curves`: grafik kurva perubahan parameter untuk Exp 1, 2, dan 3.
+   - `save_grid`: gambar perbandingan *before/after* dan antar metode.
+3. **Susun Laporan Final Mini-IEEE (4–6 Halaman PDF):**
+   - Tulis Abstrak, Bab Evaluasi (alasan pemilihan metrik, kenapa PSNR/SSIM/BRISQUE/NIQE tidak dipakai, tabel utama, matrix, dan penjelasan *"metrik tinggi ≠ visual bagus"*), serta Kesimpulan.
+   - Gabungkan tulisan dari Orang 1–3 menjadi satu PDF final berformat Mini-IEEE.
 
 ---
 
-## 3. Best-Practice Check on `jobdesc.jpg` (What's Good vs. What Should Change)
+## 3. Evaluasi `jobdesc.jpg`: Apa yang Sudah Bagus & Apa yang Perlu Diubah?
 
-### What Is Already Good Practice
-- **Pre-UDCP Denoising (Orang 2):** Adding Bilateral/NLM before UDCP is textbook-correct. Dehazing divides by transmission $t(x)$; where $t(x)$ is small (distant water), sensor noise gets amplified by $1/t(x)$. Measuring `Noise σ` before and after proves this trade-off.
-- **Guided Filter for Transmission (Orang 2):** Refining raw patch-based dark-channel transmission with a guided filter prevents halo artifacts around coral edges.
-- **Justifying Metric Selection (Orang 4):** Explicitly explaining why full-reference metrics (**PSNR/SSIM**) cannot be used (no ground-truth "waterless" image) and why natural-scene NR-IQA (**BRISQUE/NIQE**) can mislead on underwater optics directly satisfies Rubric K3.
-- **Dedicated Parameter Cell (Orang 3):** Putting tunable parameters in one cell prepares the team for the live demo requirement in Rubric K5.
+### Yang Sudah *Good Practice*
+- **Denoising Sebelum UDCP (Orang 2):** Sangat tepat. Proses *dehazing* membagi citra dengan transmisi $t(x)$; di area air jauh yang nilai $t(x)$-nya kecil, *noise* akan teramplifikasi oleh $1/t(x)$. Membandingkan `Noise σ` sebelum dan sesudah adalah bukti kuantitatif yang kuat.
+- **Guided Filter pada Peta Transmisi (Orang 2):** Menghaluskan peta transmisi berbasis *patch* agar tidak muncul efek kotak-kotak atau *halo* di tepi karang.
+- **Penjelasan Pemilihan Metrik (Orang 4):** Menjelaskan kenapa **PSNR/SSIM** tidak bisa dipakai (tidak ada citra *ground truth* tanpa air) dan kenapa **BRISQUE/NIQE** kurang cocok (dilatih pada foto darat, bukan optik bawah air) langsung menjawab poin Rubrik K3.
+- **Sel Parameter Khusus untuk Demo (Orang 3):** Memudahkan tim saat diminta dosen mengubah parameter secara langsung (*live demo*, Rubrik K5).
 
-### What Should Be Changed or Improved
-1. **Fix Dependency Bottleneck on Metrics (High Priority):**
-   - *Issue:* `jobdesc.jpg` assigns metric functions to **Orang 4**, yet **Orang 1** already needed `UCIQE` and `Noise σ` for Exp 1 (and wrote them in `Bagian1.ipynb`), and **Orang 2 & 3** also need `CII`, `Noise σ`, `EPI`, and `UCIQE` for Exp 2 & 3.
-   - *Fix:* Orang 4 should finalize and share a single `metrics.py` (or agreed metric functions matching `uciqe` and `noise_sigma` in `Bagian1.ipynb`) **immediately**, so all 4 members compute identical numbers.
-2. **Standardize Image Filename & Data Contract (Bug Prevention):**
-   - *Issue:* The workspace file is [`misty_teal_coral_reef_seascape.png`](../misty_teal_coral_reef_seascape.png) (lowercase with underscores), whereas `Bagian1.ipynb` sets `NAMA_CITRA = "Misty Teal Coral Reef Seascape.png"` (Title Case with spaces). Windows ignores case, but spaces vs. underscores or Linux/Google Colab **will** fail with `FileNotFoundError` unless handled.
-   - *Fix:* In the integrated main notebook, standardize `NAMA_CITRA` to match the actual file (`misty_teal_coral_reef_seascape.png`) or check both names automatically. Also enforce the `RGB float64 [0, 1]` convention across all functions.
-3. **Clarify `Exp 2` Comparison Structure:**
-   - *Issue:* `jobdesc.jpg` says `Exp 2: ω {0.75, 0.85, 0.95} vs clip {2, 4, 6}`.
-   - *Fix:* Make sure `clahe_L` is tested both as a **standalone Stage 3 alternative** to UDCP (matching `tugas_akhir.docx`: `UDCP / CLAHE`) and documented clearly so it's a fair comparison, not an apples-to-oranges mix.
-4. **Watch `chroma_gain` Over-Saturation:**
-   - `tugas_akhir.docx` warns: *"Warna hangat (merah/jingga/kuning) pada karang pulih natural **tanpa over-saturation**."* Keep `chroma_gain` subtle and verify with visual crops.
-5. **Group Size & Live Demo Readiness:**
-   - `tugas_akhir.docx` states `Kelompok (Maks. 2 Mahasiswa)`, whereas `jobdesc.jpg` divides tasks across 4 people (`Orang 1`–`Orang 4`). Ensure the team has lecturer approval for 4 members (or pairs up), and **every member** studies all 4 stages so anyone can answer live demo questions (Rubric K5).
-6. **Keep Mini-IEEE Report Within 4–6 Pages:**
-   - Merging 4 people's sections can easily bloat past 6 pages. Select only the most informative figures (`fig_diagnosis`, `fig_crops`, `save_grid`, `save_sweep_curves`) and keep tables concise.
+### Yang Sebaiknya Diubah / Diperbaiki
+1. **Atasi Ketergantungan Metrik Sejak Awal (Prioritas Tinggi):**
+   - *Masalah:* Di `jobdesc.jpg`, fungsi metrik ditaruh di **Orang 4**, padahal **Orang 1** sudah butuh `UCIQE` dan `Noise σ` untuk Exp 1 (dan sudah menulisnya sendiri di `Bagian1.ipynb`), sedangkan **Orang 2 & 3** juga butuh `CII`, `Noise σ`, `EPI`, dan `UCIQE` untuk Exp 2 & 3.
+   - *Perbaikan:* Orang 4 sebaiknya langsung membagikan satu file/modul metrik bersama (yang rumusnya konsisten dengan `uciqe` dan `noise_sigma` di `Bagian1.ipynb`) **sekarang**, supaya angka dari Orang 1–4 seragam dan tidak kerja dua kali.
+2. **Samakan Nama File Citra & Format Data:**
+   - *Masalah:* Nama file asli di folder ini adalah [`misty_teal_coral_reef_seascape.png`](../misty_teal_coral_reef_seascape.png) (huruf kecil dengan *underscore*), sedangkan di `Bagian1.ipynb` tertulis `NAMA_CITRA = "Misty Teal Coral Reef Seascape.png"`. Di Linux atau Google Colab, perbedaan huruf besar/kecil dan spasi bisa menyebabkan `FileNotFoundError`.
+   - *Perbaikan:* Di notebook utama nanti, sesuaikan `NAMA_CITRA` agar persis dengan nama file asli (`misty_teal_coral_reef_seascape.png`) atau cek otomatis kedua variasi nama. Pastikan juga semua fungsi menerima dan mengembalikan citra dalam format `RGB float64 [0, 1]`.
+3. **Perjelas Skenario Pembanding `Exp 2`:**
+   - *Masalah:* `jobdesc.jpg` menulis `Exp 2: ω {0.75, 0.85, 0.95} vs clip {2, 4, 6}`.
+   - *Perbaikan:* Pastikan `clahe_L` diuji sebagai **metode pembanding langsung** untuk UDCP di Tahap 3 (sesuai `tugas_akhir.docx`: `UDCP / CLAHE`), bukan dicampur tanpa kejelasan apakah berurutan atau terpisah.
+4. **Hati-hati Over-Saturation pada `chroma_gain`:**
+   - `tugas_akhir.docx` menegaskan targetnya adalah *"warna hangat pulih natural **tanpa over-saturation**"*. Pakai nilai `chroma_gain` yang halus dan cek hasil *crop* secara visual.
+5. **Cek Aturan Jumlah Anggota Kelompok:**
+   - `tugas_akhir.docx` mencantumkan `Kelompok (Maks. 2 Mahasiswa)`, sedangkan `jobdesc.jpg` membagi tugas untuk 4 orang (`Orang 1`–`Orang 4`). Pastikan pembagian 4 orang ini sudah disetujui dosen (atau 2 orang merangkap masing-masing 2 peran), dan **semua anggota** memahami seluruh 4 tahap agar siap saat tanya jawab demo.
+6. **Jaga Panjang Laporan Mini-IEEE Tetap 4–6 Halaman:**
+   - Menggabungkan tulisan 4 orang berisiko membuat laporan melebihi 6 halaman. Pilih hanya gambar yang paling penting (`fig_diagnosis`, `fig_crops`, `save_grid`, `save_sweep_curves`) dan buat tabel yang ringkas.
