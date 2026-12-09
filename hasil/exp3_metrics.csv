@@ -1,0 +1,5 @@
+Metode,EPI vs Tahap 3 (↑),UCIQE (↑),CII vs Asli (↑),Pasir Δab (↓),Noise σ (↓)
+1. Unsharp L,0.9247,0.3156,1.2382,36.04,0.00454
+2. CLAHE_L (clip=2),0.8886,0.3524,1.757,35.71,0.00511
+3. Sekuensial (UDCP->Unsharp->Chroma),0.9115,0.3283,1.2448,40.38,0.00501
+4. Multiscale Fusion + Chroma,0.9012,0.3271,1.2277,40.38,0.00414
